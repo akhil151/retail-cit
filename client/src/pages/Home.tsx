@@ -17,6 +17,13 @@ type CompetitorPrice = {
   inStock: boolean;
 };
 
+type MarketAlert = {
+  type: string;
+  description: string;
+  action: string;
+  severity: "info" | "warning" | "destructive";
+};
+
 type AnalysisResult = {
   productName: string;
   lowestPrice: number;
@@ -25,6 +32,52 @@ type AnalysisResult = {
   strategy: string;
   explanation: string;
   competitors: CompetitorPrice[];
+  alerts: MarketAlert[];
+};
+
+const calculate_market_alerts = (competitors: CompetitorPrice[], recommendedPrice: number): MarketAlert[] => {
+  const alerts: MarketAlert[] = [];
+  const prices = competitors.map(c => c.price);
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  const avgPrice = prices.reduce((a, b) => a + b, 0) / prices.length;
+  const marketRange = (maxPrice - minPrice) / minPrice;
+
+  // 1. Price Drop Alert: If a competitor price is more than 10% lower than others (using avg as baseline for "others")
+  competitors.forEach(c => {
+    const otherCompetitors = competitors.filter(other => other.store !== c.store);
+    const otherAvg = otherCompetitors.reduce((a, b) => a + b, 0) / otherCompetitors.length;
+    if (c.price < otherAvg * 0.9) {
+      alerts.push({
+        type: "Price Drop Alert",
+        description: `${c.store} price is significantly lower than competitors.`,
+        action: "Lower price to remain competitive.",
+        severity: "warning"
+      });
+    }
+  });
+
+  // 2. Market Volatility Alert: If the market range exceeds 30%
+  if (marketRange > 0.3) {
+    alerts.push({
+      type: "Market Volatility Alert",
+      description: `Wide price variance (${Math.round(marketRange * 100)}%) detected across retailers.`,
+      action: "Monitor market closely for further shifts.",
+      severity: "destructive"
+    });
+  }
+
+  // 3. New Lowest Price Recommendation
+  if (recommendedPrice < minPrice) {
+    alerts.push({
+      type: "Strategic Position Alert",
+      description: "Opportunity to establish a new market-low price point.",
+      action: "Execute immediate price adjustment to capture lead.",
+      severity: "info"
+    });
+  }
+
+  return alerts;
 };
 
 const mockDataMap: Record<string, AnalysisResult> = {
@@ -157,6 +210,7 @@ export default function Home() {
         ];
 
         const strategy = decide_pricing_strategy(baseCompetitors);
+        const alerts = calculate_market_alerts(baseCompetitors, strategy.price);
 
         setResult({
           productName: isSony ? "Sony WH-1000XM5 Wireless Headphones" : query,
@@ -165,7 +219,8 @@ export default function Home() {
           recommendedPrice: strategy.price,
           strategy: strategy.name,
           explanation: strategy.reasoning,
-          competitors: baseCompetitors
+          competitors: baseCompetitors,
+          alerts: alerts
         });
       }
     }, 600);
@@ -424,6 +479,65 @@ export default function Home() {
                     ))}
                   </TableBody>
                 </Table>
+              </CardContent>
+            </Card>
+
+            {/* Market Alert Engine */}
+            <Card className="lg:col-span-3 glass-panel border-l-4 border-l-primary overflow-hidden">
+              <CardHeader className="pb-4">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-6 h-6 text-primary" />
+                  <CardTitle className="text-2xl font-display">Market Alert Engine</CardTitle>
+                </div>
+                <CardDescription>Real-time anomaly detection and strategic responses</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {result.alerts.length > 0 ? (
+                    result.alerts.map((alert, i) => (
+                      <motion.div 
+                        key={i}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: i * 0.1 }}
+                        className={`p-4 rounded-xl border ${
+                          alert.severity === 'destructive' ? 'bg-red-500/10 border-red-500/20' :
+                          alert.severity === 'warning' ? 'bg-orange-500/10 border-orange-500/20' :
+                          'bg-blue-500/10 border-blue-500/20'
+                        }`}
+                      >
+                        <div className="flex flex-col h-full space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className={`text-xs font-bold uppercase tracking-wider ${
+                              alert.severity === 'destructive' ? 'text-red-400' :
+                              alert.severity === 'warning' ? 'text-orange-400' :
+                              'text-blue-400'
+                            }`}>
+                              {alert.type}
+                            </span>
+                            <Zap className={`w-3 h-3 ${
+                              alert.severity === 'destructive' ? 'text-red-400' :
+                              alert.severity === 'warning' ? 'text-orange-400' :
+                              'text-blue-400'
+                            }`} />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">Description</p>
+                            <p className="text-sm text-muted-foreground">{alert.description}</p>
+                          </div>
+                          <div className="pt-2 mt-auto border-t border-white/5">
+                            <p className="text-sm font-semibold text-primary">Recommended Action</p>
+                            <p className="text-sm italic text-foreground/80">{alert.action}</p>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))
+                  ) : (
+                    <div className="lg:col-span-3 py-8 text-center text-muted-foreground italic">
+                      No significant market anomalies detected at this time.
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
 
