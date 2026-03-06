@@ -1,12 +1,14 @@
-import { useState, useEffect } from "react";
-import { Search, TrendingDown, TrendingUp, AlertCircle, ShoppingCart, Zap, DollarSign, Activity, ChevronRight, BarChart } from "lucide-react";
+import { useState } from "react";
+import { Search, TrendingDown, TrendingUp, AlertCircle, ShoppingCart, Zap, Activity, BarChart2, CheckCircle2, XCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from "recharts";
 
 type CompetitorPrice = {
   store: string;
@@ -32,11 +34,12 @@ const mockDataMap: Record<string, AnalysisResult> = {
     highestPrice: 398.00,
     recommendedPrice: 345.00,
     strategy: "Penetration Pricing / Undercutting",
-    explanation: "Amazon currently holds the lowest price at $348.00. To capture market share from price-sensitive shoppers while maintaining healthy margins, we recommend pricing slightly below the lowest competitor at $345.00. This triggers 'lowest price' psychological thresholds.",
+    explanation: "Analysis indicates high price sensitivity for premium audio in the current market. Amazon holds the lowest competitor price at $348.00. By pricing at $345.00, we trigger 'lowest price' psychological thresholds, capturing deal-seeking volume. Flipkart and Croma show higher pricing, indicating room to undercut without triggering an immediate race to the bottom.",
     competitors: [
       { store: "Amazon", price: 348.00, url: "#", inStock: true },
       { store: "Flipkart", price: 355.00, url: "#", inStock: true },
-      { store: "Best Buy", price: 398.00, url: "#", inStock: true },
+      { store: "Croma", price: 360.00, url: "#", inStock: true },
+      { store: "Best Buy", price: 398.00, url: "#", inStock: false },
     ]
   },
   "default": {
@@ -44,11 +47,12 @@ const mockDataMap: Record<string, AnalysisResult> = {
     lowestPrice: 89.99,
     highestPrice: 129.99,
     recommendedPrice: 94.99,
-    strategy: "Value-based Pricing",
-    explanation: "While competitors have priced this as low as $89.99, setting the price at $94.99 positions the product as a premium alternative without alienating average buyers. The $5 difference implies better service or shipping guarantees.",
+    strategy: "Value-based Premium",
+    explanation: "Competitors cluster heavily around $89.99 (Amazon) and $95.00 (Flipkart). Setting the recommended price at $94.99 positions the product slightly above the lowest tier. This avoids the perception of 'cheap' quality while remaining highly competitive against Croma ($110) and premium retailers ($129.99).",
     competitors: [
       { store: "Amazon", price: 89.99, url: "#", inStock: true },
       { store: "Flipkart", price: 95.00, url: "#", inStock: false },
+      { store: "Croma", price: 110.00, url: "#", inStock: true },
       { store: "Walmart", price: 129.99, url: "#", inStock: true },
     ]
   }
@@ -73,13 +77,12 @@ export default function Home() {
     setResult(null);
     setProgress(0);
     
-    // Simulation sequence
+    // Completely offline simulation sequence
     const sequence = [
-      { p: 15, text: "Connecting to retail APIs..." },
-      { p: 35, text: "Scraping Amazon pricing data..." },
-      { p: 50, text: "Fetching Flipkart competitor listings..." },
-      { p: 70, text: "Normalizing price structures..." },
-      { p: 85, text: "Running LLM strategy analysis..." },
+      { p: 20, text: "Searching local mock database..." },
+      { p: 40, text: "Retrieving prices from Amazon, Flipkart, Croma..." },
+      { p: 65, text: "Applying local heuristic analysis..." },
+      { p: 85, text: "Generating competitive strategy..." },
       { p: 100, text: "Finalizing recommendation..." }
     ];
 
@@ -96,15 +99,29 @@ export default function Home() {
         const dataKey = query.toLowerCase().includes("sony") ? "sony wh-1000xm5" : "default";
         const data = { ...mockDataMap[dataKey] };
         if (dataKey === "default") {
-          data.productName = query; // Use their query as the product name
+          data.productName = query;
         }
         setResult(data);
       }
-    }, 800);
+    }, 600);
   };
 
+  // Prepare chart data if result exists
+  const chartData = result ? [
+    ...result.competitors.map(c => ({
+      name: c.store,
+      price: c.price,
+      isRecommended: false
+    })),
+    {
+      name: "Our Price",
+      price: result.recommendedPrice,
+      isRecommended: true
+    }
+  ].sort((a, b) => a.price - b.price) : [];
+
   return (
-    <div className="min-h-screen p-4 md:p-8 flex flex-col items-center max-w-6xl mx-auto space-y-8">
+    <div className="min-h-screen p-4 md:p-8 flex flex-col items-center max-w-7xl mx-auto space-y-8">
       
       {/* Header */}
       <motion.div 
@@ -114,13 +131,13 @@ export default function Home() {
       >
         <div className="inline-flex items-center justify-center p-2 bg-primary/10 rounded-full mb-4">
           <Activity className="w-5 h-5 text-primary mr-2" />
-          <span className="text-primary font-medium text-sm">AI Agent V1.0.4</span>
+          <span className="text-primary font-medium text-sm">Local Mockup Mode</span>
         </div>
         <h1 className="text-4xl md:text-6xl font-bold tracking-tighter">
           Retail Price <span className="text-gradient">Intelligence</span>
         </h1>
         <p className="text-muted-foreground max-w-2xl mx-auto text-lg">
-          Enter a product name to instantly analyze competitor pricing and generate an AI-driven optimal selling strategy.
+          Fast, local competitor tracking and AI strategy simulation.
         </p>
       </motion.div>
 
@@ -130,25 +147,25 @@ export default function Home() {
         animate={{ opacity: 1, scale: 1 }}
         transition={{ delay: 0.1 }}
         onSubmit={handleSearch}
-        className="w-full max-w-2xl relative"
+        className="w-full max-w-3xl relative"
       >
         <div className="relative group">
           <div className="absolute -inset-1 bg-gradient-to-r from-primary/50 to-blue-500/50 rounded-xl blur opacity-20 group-hover:opacity-40 transition duration-1000 group-hover:duration-200"></div>
-          <div className="relative flex items-center bg-card border border-white/10 rounded-xl overflow-hidden shadow-2xl">
-            <div className="pl-4 text-muted-foreground">
+          <div className="relative flex flex-col sm:flex-row items-center bg-card border border-white/10 rounded-xl overflow-hidden shadow-2xl">
+            <div className="pl-4 text-muted-foreground hidden sm:block">
               <Search className="w-6 h-6" />
             </div>
             <Input 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="e.g. Sony WH-1000XM5, iPhone 15 Pro..." 
-              className="border-0 focus-visible:ring-0 text-lg py-6 bg-transparent h-16 rounded-none placeholder:text-muted-foreground/50"
+              placeholder="e.g. Sony WH-1000XM5, iPhone 15..." 
+              className="border-0 focus-visible:ring-0 text-lg py-6 bg-transparent h-16 rounded-none placeholder:text-muted-foreground/50 w-full"
               disabled={isAnalyzing}
             />
             <Button 
               type="submit" 
               disabled={isAnalyzing || !query.trim()}
-              className="h-full rounded-none px-8 py-6 text-lg font-semibold bg-primary text-primary-foreground hover:bg-primary/90"
+              className="h-16 w-full sm:w-auto rounded-none px-8 text-lg font-semibold bg-primary text-primary-foreground hover:bg-primary/90"
             >
               Analyze
             </Button>
@@ -185,11 +202,11 @@ export default function Home() {
             initial={{ opacity: 0, y: 40 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 100, damping: 20 }}
-            className="w-full grid grid-cols-1 md:grid-cols-3 gap-6 pt-8"
+            className="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 pt-8 pb-16"
           >
             
             {/* Top Level Metrics */}
-            <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-6">
               <Card className="glass-panel border-l-4 border-l-blue-500">
                 <CardHeader className="pb-2">
                   <CardDescription>Market Lowest</CardDescription>
@@ -205,7 +222,7 @@ export default function Home() {
                   <Zap className="w-24 h-24" />
                 </div>
                 <CardHeader className="pb-2 relative z-10">
-                  <CardDescription className="text-primary font-medium">AI Recommended</CardDescription>
+                  <CardDescription className="text-primary font-medium">Recommended Price</CardDescription>
                   <CardTitle className="text-5xl font-display text-primary">
                     ${result.recommendedPrice.toFixed(2)}
                   </CardTitle>
@@ -224,12 +241,12 @@ export default function Home() {
             </div>
 
             {/* AI Strategy Analysis */}
-            <Card className="md:col-span-2 glass-panel">
+            <Card className="lg:col-span-2 glass-panel">
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div>
                     <CardTitle className="flex items-center text-2xl">
-                      <BarChart className="w-6 h-6 mr-2 text-primary" />
+                      <BarChart2 className="w-6 h-6 mr-2 text-primary" />
                       Strategic Analysis
                     </CardTitle>
                     <CardDescription className="text-base mt-1">{result.productName}</CardDescription>
@@ -239,53 +256,98 @@ export default function Home() {
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-6">
                 <div className="bg-black/20 p-6 rounded-xl border border-white/5 leading-relaxed text-lg text-muted-foreground">
                   {result.explanation}
                 </div>
                 
-                <div className="mt-6 flex items-center p-4 bg-orange-500/10 border border-orange-500/20 rounded-xl text-orange-200">
+                {/* Price Visualization Chart */}
+                <div className="h-[250px] w-full mt-4">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#333" vertical={false} />
+                      <XAxis 
+                        dataKey="name" 
+                        stroke="#888" 
+                        tick={{fill: '#888'}} 
+                        axisLine={false} 
+                        tickLine={false}
+                      />
+                      <YAxis 
+                        stroke="#888" 
+                        tick={{fill: '#888'}} 
+                        axisLine={false} 
+                        tickLine={false}
+                        domain={['auto', 'auto']}
+                        tickFormatter={(value) => `$${value}`}
+                      />
+                      <RechartsTooltip 
+                        cursor={{fill: 'rgba(255,255,255,0.05)'}}
+                        contentStyle={{ backgroundColor: '#18181b', borderColor: '#333', borderRadius: '8px' }}
+                        itemStyle={{ color: '#fff' }}
+                        formatter={(value: number) => [`$${value.toFixed(2)}`, 'Price']}
+                      />
+                      <Bar dataKey="price" radius={[4, 4, 0, 0]}>
+                        {chartData.map((entry, index) => (
+                          <Cell 
+                            key={`cell-${index}`} 
+                            fill={entry.isRecommended ? '#00ffa6' : '#3b82f6'} 
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="flex items-center p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-200">
                   <AlertCircle className="w-5 h-5 mr-3 flex-shrink-0" />
-                  <p className="text-sm">Recommendation is based on current mock data. In a production environment, this would utilize real-time APIs.</p>
+                  <p className="text-sm">Running purely locally with mocked data. No external APIs or paid services are currently being used.</p>
                 </div>
               </CardContent>
             </Card>
 
-            {/* Competitor Breakdown */}
+            {/* Competitor Table Breakdown */}
             <Card className="glass-panel flex flex-col">
               <CardHeader>
                 <CardTitle className="flex items-center">
                   <ShoppingCart className="w-5 h-5 mr-2" />
-                  Competitor Intel
+                  Competitor Intelligence
                 </CardTitle>
+                <CardDescription>Live snapshot of market players</CardDescription>
               </CardHeader>
-              <CardContent className="flex-1">
-                <div className="space-y-4">
-                  {result.competitors.map((comp, i) => (
-                    <div key={i} className="flex items-center justify-between p-4 rounded-lg bg-black/20 border border-white/5 hover:border-white/10 transition-colors">
-                      <div>
-                        <p className="font-semibold text-foreground">{comp.store}</p>
-                        {comp.inStock ? (
-                          <span className="text-xs text-green-400 flex items-center mt-1">
-                            <div className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5"></div>
-                            In Stock
-                          </span>
-                        ) : (
-                          <span className="text-xs text-red-400 flex items-center mt-1">
-                            <div className="w-1.5 h-1.5 rounded-full bg-red-400 mr-1.5"></div>
-                            Out of Stock
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-right">
-                        <p className="font-display font-bold text-xl">${comp.price.toFixed(2)}</p>
-                        <a href={comp.url} className="text-xs flex items-center justify-end text-muted-foreground hover:text-primary mt-1 group">
-                          View Listing <ChevronRight className="w-3 h-3 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
-                        </a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <CardContent className="flex-1 px-2 sm:px-6">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-white/5 hover:bg-transparent">
+                      <TableHead className="text-muted-foreground">Retailer</TableHead>
+                      <TableHead className="text-right text-muted-foreground">Price</TableHead>
+                      <TableHead className="text-center text-muted-foreground">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {result.competitors.map((comp, i) => (
+                      <TableRow key={i} className="border-white/5 hover:bg-white/5 transition-colors">
+                        <TableCell className="font-medium">
+                          {comp.store}
+                        </TableCell>
+                        <TableCell className="text-right font-display font-bold">
+                          ${comp.price.toFixed(2)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {comp.inStock ? (
+                            <div className="flex items-center justify-center text-green-400 text-sm">
+                              <CheckCircle2 className="w-4 h-4 mr-1" />
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-center text-red-400 text-sm">
+                              <XCircle className="w-4 h-4 mr-1" />
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </CardContent>
             </Card>
 
