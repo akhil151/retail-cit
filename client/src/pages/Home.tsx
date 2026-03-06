@@ -58,6 +58,53 @@ const mockDataMap: Record<string, AnalysisResult> = {
   }
 };
 
+// Strategy Agent Decision Logic
+const decide_pricing_strategy = (competitors: CompetitorPrice[]) => {
+  const prices = competitors.map(c => c.price);
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  const avgPrice = prices.reduce((a, b) => a + b, 0) / prices.length;
+  const priceGap = maxPrice - minPrice;
+  const relativeGap = priceGap / minPrice;
+
+  // 1. Aggressive Capture: If there's a large price gap (> 25%)
+  if (relativeGap > 0.25) {
+    const recommended = minPrice * 0.85; // 15% lower than min
+    return {
+      name: "Aggressive Capture",
+      price: recommended,
+      reasoning: `A significant price variation of ${Math.round(relativeGap * 100)}% detected. We recommend an aggressive 15% undercut of the market low ($${minPrice}) to rapidly capture dominant market share while competitors remain over-indexed on margin.`
+    };
+  }
+
+  // 2. Undercut Strategy: If market is tight but competitive
+  if (relativeGap < 0.10) {
+    const recommended = minPrice - (minPrice * 0.02); // 2% lower
+    return {
+      name: "Undercut Strategy",
+      price: recommended,
+      reasoning: `Market prices are highly clustered within a 10% range. To win on price-comparison engines without sacrificing excessive margin, we recommend a surgical 2% undercut of ${competitors.find(c => c.price === minPrice)?.store || 'the lowest competitor'}.`
+    };
+  }
+
+  // 3. Value-Based Premium: If competing with premium retailers
+  if (competitors.some(c => c.store === "Croma" || c.store === "Apple Store")) {
+    const recommended = minPrice * 1.05; // 5% above min
+    return {
+      name: "Value-Based Premium",
+      price: recommended,
+      reasoning: `Presence of premium retailers like Croma allows for value-based positioning. Pricing 5% above the absolute market floor ($${minPrice}) maintains a high-quality brand perception while still offering significant savings over top-tier retailers.`
+    };
+  }
+
+  // 4. Market Match: Default cluster strategy
+  return {
+    name: "Market Match",
+    price: avgPrice,
+    reasoning: `Standard market clustering observed. Matching the average market price of $${avgPrice.toFixed(2)} balances volume and margin, ensuring we remain a viable option for the majority of active shoppers.`
+  };
+};
+
 export default function Home() {
   const [query, setQuery] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -77,12 +124,11 @@ export default function Home() {
     setResult(null);
     setProgress(0);
     
-    // Completely offline simulation sequence
     const sequence = [
       { p: 20, text: "Searching local mock database..." },
       { p: 40, text: "Retrieving prices from Amazon, Flipkart, Croma..." },
-      { p: 65, text: "Applying local heuristic analysis..." },
-      { p: 85, text: "Generating competitive strategy..." },
+      { p: 65, text: "Consulting Retail Strategy Agent..." },
+      { p: 85, text: "Evaluating competitive landscape..." },
       { p: 100, text: "Finalizing recommendation..." }
     ];
 
@@ -96,12 +142,31 @@ export default function Home() {
       } else {
         clearInterval(interval);
         setIsAnalyzing(false);
-        const dataKey = query.toLowerCase().includes("sony") ? "sony wh-1000xm5" : "default";
-        const data = { ...mockDataMap[dataKey] };
-        if (dataKey === "default") {
-          data.productName = query;
-        }
-        setResult(data);
+        
+        const isSony = query.toLowerCase().includes("sony");
+        const baseCompetitors = isSony ? [
+          { store: "Amazon", price: 348.00, url: "#", inStock: true },
+          { store: "Flipkart", price: 355.00, url: "#", inStock: true },
+          { store: "Croma", price: 360.00, url: "#", inStock: true },
+          { store: "Best Buy", price: 398.00, url: "#", inStock: false },
+        ] : [
+          { store: "Amazon", price: 89.99, url: "#", inStock: true },
+          { store: "Flipkart", price: 95.00, url: "#", inStock: false },
+          { store: "Croma", price: 110.00, url: "#", inStock: true },
+          { store: "Walmart", price: 129.99, url: "#", inStock: true },
+        ];
+
+        const strategy = decide_pricing_strategy(baseCompetitors);
+
+        setResult({
+          productName: isSony ? "Sony WH-1000XM5 Wireless Headphones" : query,
+          lowestPrice: Math.min(...baseCompetitors.map(c => c.price)),
+          highestPrice: Math.max(...baseCompetitors.map(c => c.price)),
+          recommendedPrice: strategy.price,
+          strategy: strategy.name,
+          explanation: strategy.reasoning,
+          competitors: baseCompetitors
+        });
       }
     }, 600);
   };
@@ -205,64 +270,75 @@ export default function Home() {
             className="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 pt-8 pb-16"
           >
             
+            {/* Strategy Agent Output */}
+            <div className="lg:col-span-3">
+              <Card className="glass-panel border-t-4 border-t-primary overflow-hidden relative">
+                <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
+                  <Activity className="w-32 h-32" />
+                </div>
+                <CardHeader className="pb-4">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-primary text-primary-foreground font-bold tracking-wider px-3">AGENT DECISION</Badge>
+                        <span className="text-xs text-muted-foreground uppercase tracking-widest font-bold">Execution Layer Active</span>
+                      </div>
+                      <CardTitle className="text-3xl font-display flex items-center pt-2">
+                        Strategy: <span className="text-primary ml-2">{result.strategy}</span>
+                      </CardTitle>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm text-muted-foreground uppercase font-semibold">Recommended Price</p>
+                      <p className="text-5xl font-display text-primary font-bold">${result.recommendedPrice.toFixed(2)}</p>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="bg-primary/5 border border-primary/20 rounded-xl p-6 relative">
+                    <div className="absolute -top-3 left-6 px-2 bg-background border border-primary/20 text-[10px] font-bold text-primary rounded uppercase">Reasoning Engine</div>
+                    <p className="text-lg leading-relaxed italic text-foreground/90">
+                      "{result.explanation}"
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
             {/* Top Level Metrics */}
-            <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-6">
               <Card className="glass-panel border-l-4 border-l-blue-500">
                 <CardHeader className="pb-2">
-                  <CardDescription>Market Lowest</CardDescription>
+                  <CardDescription>Market Range (Low - High)</CardDescription>
                   <CardTitle className="text-4xl font-display flex items-center">
-                    ${result.lowestPrice.toFixed(2)}
+                    ${result.lowestPrice.toFixed(2)} - ${result.highestPrice.toFixed(2)}
                     <TrendingDown className="w-5 h-5 ml-2 text-blue-500" />
-                  </CardTitle>
-                </CardHeader>
-              </Card>
-
-              <Card className="glass-panel border-l-4 border-l-primary relative overflow-hidden">
-                <div className="absolute top-0 right-0 p-4 opacity-10">
-                  <Zap className="w-24 h-24" />
-                </div>
-                <CardHeader className="pb-2 relative z-10">
-                  <CardDescription className="text-primary font-medium">Recommended Price</CardDescription>
-                  <CardTitle className="text-5xl font-display text-primary">
-                    ${result.recommendedPrice.toFixed(2)}
                   </CardTitle>
                 </CardHeader>
               </Card>
 
               <Card className="glass-panel border-l-4 border-l-orange-500">
                 <CardHeader className="pb-2">
-                  <CardDescription>Market Highest</CardDescription>
+                  <CardDescription>Competitive Intensity</CardDescription>
                   <CardTitle className="text-4xl font-display flex items-center">
-                    ${result.highestPrice.toFixed(2)}
-                    <TrendingUp className="w-5 h-5 ml-2 text-orange-500" />
+                    {result.competitors.length} Active Nodes
+                    <Activity className="w-5 h-5 ml-2 text-orange-500" />
                   </CardTitle>
                 </CardHeader>
               </Card>
             </div>
 
-            {/* AI Strategy Analysis */}
+            {/* AI Strategy Analysis (Visualization) */}
             <Card className="lg:col-span-2 glass-panel">
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="flex items-center text-2xl">
-                      <BarChart2 className="w-6 h-6 mr-2 text-primary" />
-                      Strategic Analysis
-                    </CardTitle>
-                    <CardDescription className="text-base mt-1">{result.productName}</CardDescription>
-                  </div>
-                  <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-sm py-1">
-                    {result.strategy}
-                  </Badge>
-                </div>
+                <CardTitle className="flex items-center text-2xl">
+                  <BarChart2 className="w-6 h-6 mr-2 text-primary" />
+                  Market Position Map
+                </CardTitle>
+                <CardDescription className="text-base mt-1">{result.productName}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="bg-black/20 p-6 rounded-xl border border-white/5 leading-relaxed text-lg text-muted-foreground">
-                  {result.explanation}
-                </div>
-                
                 {/* Price Visualization Chart */}
-                <div className="h-[250px] w-full mt-4">
+                <div className="h-[300px] w-full mt-4">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#333" vertical={false} />
