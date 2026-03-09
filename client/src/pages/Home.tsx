@@ -35,6 +35,13 @@ type AnalysisResult = {
   alerts: MarketAlert[];
 };
 
+type PriceMap = {
+  Amazon: number;
+  Flipkart: number;
+  Croma: number;
+  Walmart: number;
+};
+
 const calculate_market_alerts = (competitors: CompetitorPrice[], recommendedPrice: number): MarketAlert[] => {
   const alerts: MarketAlert[] = [];
   const prices = competitors.map(c => c.price);
@@ -166,7 +173,7 @@ export default function Home() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const { toast } = useToast();
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim()) {
       toast({ title: "Please enter a product name", variant: "destructive" });
@@ -176,7 +183,7 @@ export default function Home() {
     setIsAnalyzing(true);
     setResult(null);
     setProgress(0);
-    
+
     const sequence = [
       { p: 20, text: "Searching local mock database..." },
       { p: 40, text: "Retrieving prices from Amazon, Flipkart, Croma..." },
@@ -186,7 +193,8 @@ export default function Home() {
     ];
 
     let currentStep = 0;
-    
+    const controller = new AbortController();
+
     const interval = setInterval(() => {
       if (currentStep < sequence.length) {
         setProgress(sequence[currentStep].p);
@@ -194,36 +202,72 @@ export default function Home() {
         currentStep++;
       } else {
         clearInterval(interval);
-        setIsAnalyzing(false);
-        
-        const isSony = query.toLowerCase().includes("sony");
-        const baseCompetitors = isSony ? [
-          { store: "Amazon", price: 348.00, url: "#", inStock: true },
-          { store: "Flipkart", price: 355.00, url: "#", inStock: true },
-          { store: "Croma", price: 360.00, url: "#", inStock: true },
-          { store: "Best Buy", price: 398.00, url: "#", inStock: false },
-        ] : [
-          { store: "Amazon", price: 89.99, url: "#", inStock: true },
-          { store: "Flipkart", price: 95.00, url: "#", inStock: false },
-          { store: "Croma", price: 110.00, url: "#", inStock: true },
-          { store: "Walmart", price: 129.99, url: "#", inStock: true },
-        ];
-
-        const strategy = decide_pricing_strategy(baseCompetitors);
-        const alerts = calculate_market_alerts(baseCompetitors, strategy.price);
-
-        setResult({
-          productName: isSony ? "Sony WH-1000XM5 Wireless Headphones" : query,
-          lowestPrice: Math.min(...baseCompetitors.map(c => c.price)),
-          highestPrice: Math.max(...baseCompetitors.map(c => c.price)),
-          recommendedPrice: strategy.price,
-          strategy: strategy.name,
-          explanation: strategy.reasoning,
-          competitors: baseCompetitors,
-          alerts: alerts
-        });
       }
     }, 600);
+
+    try {
+      const response = await fetch("/api/competitor-prices", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ productName: query }),
+        signal: controller.signal,
+      });
+
+      const data = (await response.json()) as PriceMap;
+
+      const baseCompetitors: CompetitorPrice[] = [
+        {
+          store: "Amazon",
+          price: data.Amazon,
+          url: `https://www.amazon.in/s?k=${encodeURIComponent(query)}`,
+          inStock: true,
+        },
+        {
+          store: "Flipkart",
+          price: data.Flipkart,
+          url: `https://www.flipkart.com/search?q=${encodeURIComponent(query)}`,
+          inStock: true,
+        },
+        {
+          store: "Croma",
+          price: data.Croma,
+          url: `https://www.croma.com/search/?text=${encodeURIComponent(query)}`,
+          inStock: true,
+        },
+        {
+          store: "Walmart",
+          price: data.Walmart,
+          url: `https://www.walmart.com/search?q=${encodeURIComponent(query)}`,
+          inStock: true,
+        },
+      ];
+
+      const strategy = decide_pricing_strategy(baseCompetitors);
+      const alerts = calculate_market_alerts(baseCompetitors, strategy.price);
+
+      setResult({
+        productName: query,
+        lowestPrice: Math.min(...baseCompetitors.map((c) => c.price)),
+        highestPrice: Math.max(...baseCompetitors.map((c) => c.price)),
+        recommendedPrice: strategy.price,
+        strategy: strategy.name,
+        explanation: strategy.reasoning,
+        competitors: baseCompetitors,
+        alerts,
+      });
+    } catch (error) {
+      console.error(error);
+      toast({
+        title: "Unable to fetch live prices",
+        description: "Falling back to internal strategy logic.",
+        variant: "destructive",
+      });
+    } finally {
+      clearInterval(interval);
+      setIsAnalyzing(false);
+    }
   };
 
   // Prepare chart data if result exists
